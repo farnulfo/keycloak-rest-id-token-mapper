@@ -49,12 +49,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 public class RestIdTokenMapperIT {
     private static final String STORE_PASSWORD = "changeit";
     private static final String CLAIM = "rest_profile";
+    private static final String PROFILE_QUERY =
+            "realm=mapper-test&userId=8f97a013-03a2-4f96-8767-4fc8136d16d8"
+                    + "&sessionNote=%C3%A9quipe+A+%26+B+%2B+1";
     private static final String PROFILE = """
             {"department":"Support","flags":[true,2],"nullable":null,"private":"hidden"}
             """;
     // Le serveur HTTPS incrémente ce compteur depuis ses propres threads. Le test le lit
     // avant et après le scénario pour mesurer les appels reçus pendant ce seul scénario.
     private static final AtomicInteger PROFILE_REQUESTS = new AtomicInteger();
+    private static final AtomicInteger TOTAL_PROFILE_REQUESTS = new AtomicInteger();
 
     // JUnit Jupiter : crée et nettoie le répertoire temporaire partagé par la classe pour les fichiers TLS.
     @TempDir
@@ -113,7 +117,7 @@ public class RestIdTokenMapperIT {
     void enrichesOnlyIdTokenWithSelectedFields() throws Exception {
         reply = ApiResponse.SUCCESS;
         int before = PROFILE_REQUESTS.get();
-        JsonNode tokens = issueTokens();
+        JsonNode tokens = issueTokens(true);
         JsonNode idToken = payload(tokens, "id_token");
         assertEquals(JsonSerialization.mapper.readTree("""
                 {"department":"Support","flags":[true,2]}
@@ -136,19 +140,34 @@ public class RestIdTokenMapperIT {
     void issuesTokensWithoutProfileWhenEnrichmentIsUnavailable(ApiResponse response) throws Exception {
         reply = response;
         int before = PROFILE_REQUESTS.get();
-        JsonNode tokens = issueTokens();
+        JsonNode tokens = issueTokens(true);
         assertFalse(payload(tokens, "id_token").has(CLAIM));
         assertFalse(payload(tokens, "access_token").has(CLAIM));
         // Même si l’enrichissement échoue, l’API doit avoir reçu exactement un appel, sans nouvelle tentative.
         assertEquals(before + 1, PROFILE_REQUESTS.get());
     }
 
-    private JsonNode issueTokens() throws Exception {
-        return sendJson(oidcRequest("/token")
+    @Test
+    void issuesTokensWithoutCallingProfileWhenSessionNoteIsMissing() throws Exception {
+        reply = ApiResponse.SUCCESS;
+        // Ce compteur inclut les requêtes que le mock rejette pour une query incorrecte.
+        int before = TOTAL_PROFILE_REQUESTS.get();
+        JsonNode tokens = issueTokens(false);
+        assertFalse(payload(tokens, "id_token").has(CLAIM));
+        assertFalse(payload(tokens, "access_token").has(CLAIM));
+        assertEquals(before, TOTAL_PROFILE_REQUESTS.get());
+    }
+
+    private JsonNode issueTokens(boolean withNote) throws Exception {
+        HttpRequest.Builder request = oidcRequest("/token")
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(
-                        "grant_type=password&client_id=mapper-test&username=alice&password=test-password&scope=openid"))
-                .build());
+                        "grant_type=password&client_id=mapper-test&username=alice&password=test-password&scope=openid"));
+        if (withNote) {
+            // L’authentificateur de test traduit ce signal en note côté serveur.
+            request.header("X-Test-Session-Note", "present");
+        }
+        return sendJson(request.build());
     }
 
     private HttpRequest.Builder oidcRequest(String resource) {
@@ -170,9 +189,10 @@ public class RestIdTokenMapperIT {
 
     private static void serveProfile(HttpExchange exchange) throws IOException {
         try (exchange) {
+            TOTAL_PROFILE_REQUESTS.incrementAndGet();
             if (!"GET".equals(exchange.getRequestMethod())
                     || !"/profile".equals(exchange.getRequestURI().getPath())
-                    || !"realm=mapper-test&userId=8f97a013-03a2-4f96-8767-4fc8136d16d8".equals(exchange.getRequestURI().getRawQuery())
+                    || !PROFILE_QUERY.equals(exchange.getRequestURI().getRawQuery())
                     || !"Bearer mock-secret".equals(exchange.getRequestHeaders().getFirst("Authorization"))
                     || !"application/json".equals(exchange.getRequestHeaders().getFirst("Accept"))) {
                 exchange.sendResponseHeaders(400, -1);

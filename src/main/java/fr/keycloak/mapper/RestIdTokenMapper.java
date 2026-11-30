@@ -35,11 +35,15 @@ public final class RestIdTokenMapper extends AbstractOIDCProtocolMapper implemen
     private static final Logger LOG = Logger.getLogger(RestIdTokenMapper.class);
     private static final String CLAIM = "rest_profile";
     private static final String FIELDS = "rest.fields";
+    private static final String SESSION_NOTE = "rest.sessionNote";
     private static final int MAX_RESPONSE_BYTES = 8192;
     private static final Duration DEADLINE = Duration.ofSeconds(2);
     private static final List<ProviderConfigProperty> PROPERTIES = List.of(
             new ProviderConfigProperty(FIELDS, "Champs JSON",
                     "Champs de premier niveau séparés par des virgules, par exemple department,customerTier.",
+                    ProviderConfigProperty.STRING_TYPE, ""),
+            new ProviderConfigProperty(SESSION_NOTE, "Note de session utilisateur",
+                    "Clé facultative de la note à transmettre dans le paramètre sessionNote.",
                     ProviderConfigProperty.STRING_TYPE, ""));
 
     private final HttpClient http = HttpClient.newBuilder()
@@ -85,9 +89,18 @@ public final class RestIdTokenMapper extends AbstractOIDCProtocolMapper implemen
             return token;
         }
 
-/*
+        // Sans clé configurée, garder le contrat historique de l’API.
+        String noteKey = mapping.getConfig().get(SESSION_NOTE);
+        String noteValue = null;
+        if (noteKey != null && !noteKey.isBlank()) {
+            noteValue = userSession.getNote(noteKey.strip());
+            if (noteValue == null || noteValue.isBlank()) {
+                return token;
+            }
+        }
+
         try {
-            JsonNode profile = fetchProfile(userSession);
+            JsonNode profile = fetchProfile(userSession, noteValue);
             Map<String, JsonNode> selected = new LinkedHashMap<>();
             for (String field : fields.split(",")) {
                 String name = field.strip();
@@ -104,11 +117,10 @@ public final class RestIdTokenMapper extends AbstractOIDCProtocolMapper implemen
         } catch (IOException | ExecutionException | TimeoutException | IllegalArgumentException e) {
             LOG.debugf("Enrichissement REST de l’ID Token ignoré (%s).", e.getClass().getSimpleName());
         }
-*/
         return token;
     }
 
-    private JsonNode fetchProfile(UserSessionModel userSession)
+    private JsonNode fetchProfile(UserSessionModel userSession, String noteValue)
             throws IOException, ExecutionException, InterruptedException, TimeoutException {
         String endpoint = System.getenv("KC_REST_PROFILE_URL");
         if (endpoint == null || endpoint.isBlank()) {
@@ -119,8 +131,12 @@ public final class RestIdTokenMapper extends AbstractOIDCProtocolMapper implemen
                 || base.getUserInfo() != null || base.getRawQuery() != null || base.getRawFragment() != null) {
             throw new IllegalArgumentException("Une URL HTTPS sans paramètres est requise");
         }
-        URI uri = URI.create(base.toASCIIString() + "?realm=" + encode(userSession.getRealm().getName())
-                + "&userId=" + encode(userSession.getUser().getId()));
+        String query = "?realm=" + encode(userSession.getRealm().getName())
+                + "&userId=" + encode(userSession.getUser().getId());
+        if (noteValue != null) {
+            query += "&sessionNote=" + encode(noteValue);
+        }
+        URI uri = URI.create(base.toASCIIString() + query);
         HttpRequest.Builder request = HttpRequest.newBuilder(uri)
                 .timeout(DEADLINE)
                 .header("Accept", "application/json")

@@ -1,6 +1,20 @@
 {
   "realm": "mapper-test",
   "enabled": true,
+  "directGrantFlow": "direct grant with test session note",
+  "authenticationFlows": [
+    {
+      "alias": "direct grant with test session note",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "direct-grant-validate-username", "requirement": "REQUIRED", "priority": 10},
+        {"authenticator": "direct-grant-validate-password", "requirement": "REQUIRED", "priority": 20},
+        {"authenticator": "test-session-note", "requirement": "REQUIRED", "priority": 30}
+      ]
+    }
+  ],
   "users": [
     {
       "id": "8f97a013-03a2-4f96-8767-4fc8136d16d8",
@@ -32,7 +46,8 @@
           "protocol": "openid-connect",
           "protocolMapper": "rest-id-token-mapper",
           "config": {
-            "rest.fields": "department, flags, absent, nullable"
+            "rest.fields": "department, flags, absent, nullable",
+            "rest.sessionNote": "test-profile-context"
           }
         }
       ]

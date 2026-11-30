@@ -42,6 +42,18 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.2</version>
+                <configuration>
+                    <!-- Le framework déploie les classes compilées. Le JAR de production exclut le provider de test. -->
+                    <excludes>
+                        <exclude>fr/keycloak/mapper/TestSessionNoteAuthenticator.class</exclude>
+                        <exclude>META-INF/services/org.keycloak.authentication.AuthenticatorFactory</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.14.1</version>
             </plugin>
@@ -61,11 +73,38 @@
             <build>
                 <plugins>
                     <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <version>3.6.1</version>
+                        <executions>
+                            <execution>
+                                <id>integration-test-provider</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>add-source</goal>
+                                    <goal>add-resource</goal>
+                                </goals>
+                                <configuration>
+                                    <sources>
+                                        <source>src/it-provider/java</source>
+                                    </sources>
+                                    <resources>
+                                        <resource>
+                                            <directory>src/it-provider/resources</directory>
+                                        </resource>
+                                    </resources>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-failsafe-plugin</artifactId>
                         <version>3.5.4</version>
                         <configuration>
                             <failIfNoTests>true</failIfNoTests>
+                            <!-- Permet au framework de charger le provider de test depuis les classes compilées. -->
+                            <classesDirectory>${project.build.outputDirectory}</classesDirectory>
                             <systemPropertyVariables>
                                 <kc.test.server>distribution</kc.test.server>
                                 <kc.test.database>dev-mem</kc.test.database>
