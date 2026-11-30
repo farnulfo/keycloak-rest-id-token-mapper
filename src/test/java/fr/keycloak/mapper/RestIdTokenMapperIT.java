@@ -41,7 +41,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+// Framework de test Keycloak : démarre le serveur avec la configuration ServerConfig.
 @KeycloakIntegrationTest(config = RestIdTokenMapperIT.ServerConfig.class)
+// JUnit Jupiter : exécute les cas sur le même thread pour éviter qu’ils partagent
+// simultanément la réponse simulée (reply) et le compteur de requêtes.
 @Execution(ExecutionMode.SAME_THREAD)
 public class RestIdTokenMapperIT {
     private static final String STORE_PASSWORD = "changeit";
@@ -49,8 +52,11 @@ public class RestIdTokenMapperIT {
     private static final String PROFILE = """
             {"department":"Support","flags":[true,2],"nullable":null,"private":"hidden"}
             """;
+    // Le serveur HTTPS incrémente ce compteur depuis ses propres threads. Le test le lit
+    // avant et après le scénario pour mesurer les appels reçus pendant ce seul scénario.
     private static final AtomicInteger PROFILE_REQUESTS = new AtomicInteger();
 
+    // JUnit Jupiter : crée et nettoie le répertoire temporaire partagé par la classe pour les fichiers TLS.
     @TempDir
     static Path temp;
 
@@ -59,10 +65,12 @@ public class RestIdTokenMapperIT {
     private static HttpClient client;
     private static volatile ApiResponse reply;
 
+    // Framework de test Keycloak : importe le realm depuis realm.json et injecte le ManagedRealm.
     @InjectRealm(fromJson = "/realm.json")
     ManagedRealm realm;
 
     public static class ServerConfig implements KeycloakServerConfig {
+        // Java : le compilateur vérifie que cette méthode implémente celle de KeycloakServerConfig.
         @Override
         public KeycloakServerConfigBuilder configure(KeycloakServerConfigBuilder config) {
             config.log().categoryLevel("fr.keycloak.mapper", "DEBUG");
@@ -73,6 +81,7 @@ public class RestIdTokenMapperIT {
         }
     }
 
+    // JUnit Jupiter : démarre l’API HTTPS simulée et crée le client HTTP une fois pour la classe.
     @BeforeAll
     static void startServices() throws Exception {
         int port = Integer.getInteger("profile.test.port", 18469);
@@ -85,6 +94,7 @@ public class RestIdTokenMapperIT {
         client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     }
 
+    // JUnit Jupiter : libère les ressources HTTP après tous les cas de la classe.
     @AfterAll
     static void stopServices() {
         if (profiles != null) {
@@ -98,6 +108,7 @@ public class RestIdTokenMapperIT {
         }
     }
 
+    // JUnit Jupiter : exécute une fois ce scénario où l’API renvoie un profil valide.
     @Test
     void enrichesOnlyIdTokenWithSelectedFields() throws Exception {
         reply = ApiResponse.SUCCESS;
@@ -113,9 +124,13 @@ public class RestIdTokenMapperIT {
                 .header("Authorization", "Bearer " + tokens.get("access_token").asText())
                 .GET().build();
         assertFalse(sendJson(userInfo).has(CLAIM));
+        // L’émission des jetons et la lecture de UserInfo doivent totaliser un seul appel à /profile.
         assertEquals(before + 1, PROFILE_REQUESTS.get());
     }
 
+    // JUnit Jupiter : @ParameterizedTest rejoue la méthode avec chaque réponse fournie
+    // par @EnumSource. Ici, toutes les valeurs de ApiResponse sauf SUCCESS sont testées.
+    // Le nom affiché ({0}) correspond à la valeur de l’enum passée en premier argument.
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = ApiResponse.class, names = "SUCCESS", mode = EnumSource.Mode.EXCLUDE)
     void issuesTokensWithoutProfileWhenEnrichmentIsUnavailable(ApiResponse response) throws Exception {
@@ -124,6 +139,7 @@ public class RestIdTokenMapperIT {
         JsonNode tokens = issueTokens();
         assertFalse(payload(tokens, "id_token").has(CLAIM));
         assertFalse(payload(tokens, "access_token").has(CLAIM));
+        // Même si l’enrichissement échoue, l’API doit avoir reçu exactement un appel, sans nouvelle tentative.
         assertEquals(before + 1, PROFILE_REQUESTS.get());
     }
 
@@ -164,6 +180,8 @@ public class RestIdTokenMapperIT {
             }
 
             ApiResponse response = reply;
+            // Compte la requête validée dès sa réception, même si la réponse qui suit
+            // est en erreur ou si son corps arrive après le délai d’attente du mapper.
             PROFILE_REQUESTS.incrementAndGet();
             byte[] body = response.body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
