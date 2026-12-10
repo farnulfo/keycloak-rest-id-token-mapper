@@ -117,17 +117,22 @@ public class RestIdTokenMapperIT {
     void enrichesOnlyIdTokenWithSelectedFields() throws Exception {
         reply = ApiResponse.SUCCESS;
         int before = PROFILE_REQUESTS.get();
+        // Lance la séquence de connexion pour récuperer ID Token, Access Token
         JsonNode tokens = issueTokens(true);
+        // Extraction de l'ID Token
         JsonNode idToken = payload(tokens, "id_token");
+        // Vérification que l'ID Token contient bien la valeur que l'on veut y ajouter
         assertEquals(JsonSerialization.mapper.readTree("""
                 {"department":"Support","flags":[true,2]}
                 """), idToken.get(CLAIM));
         assertFalse(payload(tokens, "access_token").has(CLAIM));
 
+        // Vérification que l'on n'a pas modifié /userinfo
         HttpRequest userInfo = oidcRequest("/userinfo")
                 .header("Authorization", "Bearer " + tokens.get("access_token").asText())
                 .GET().build();
         assertFalse(sendJson(userInfo).has(CLAIM));
+        
         // L’émission des jetons et la lecture de UserInfo doivent totaliser un seul appel à /profile.
         assertEquals(before + 1, PROFILE_REQUESTS.get());
     }
