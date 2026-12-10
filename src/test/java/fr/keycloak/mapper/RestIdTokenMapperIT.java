@@ -115,7 +115,9 @@ public class RestIdTokenMapperIT {
     // JUnit Jupiter : exécute une fois ce scénario où l’API renvoie un profil valide.
     @Test
     void enrichesOnlyIdTokenWithSelectedFields() throws Exception {
+        // On configure l'API REst appelée pour qu'elle renvoie OK
         reply = ApiResponse.SUCCESS;
+        // On compte avant le test combien d'appels a été reàu par l'API
         int before = PROFILE_REQUESTS.get();
         // Lance la séquence de connexion pour récuperer ID Token, Access Token
         JsonNode tokens = issueTokens(true);
